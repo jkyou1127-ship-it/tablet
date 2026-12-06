@@ -1,11 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="AppTheme" parent="android:Theme.Material.NoActionBar.Fullscreen">
+    <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#4FC3F7</item>
         <item name="android:windowBackground">@color/bg</item>
         <item name="android:statusBarColor">@color/bg</item>
         <item name="android:navigationBarColor">@color/bg</item>
-        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
     </style>
-    <color name="bg">#0D0E12</color>
-    <color name="pink">#FF66AA</color>
+    <color name="bg">#14161A</color>
 </resources>
