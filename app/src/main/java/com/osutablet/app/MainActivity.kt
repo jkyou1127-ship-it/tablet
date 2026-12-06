@@ -194,7 +194,9 @@ class MainActivity : Activity() {
         })
         root.addView(Ui.slider(this, "버튼 폭", 90, 260, Cfg.buttonSize, { "${it}dp" }) { Cfg.buttonSize = it })
         root.addView(toggle("좌우 바꾸기 (왼손잡이)", Cfg.swap) { Cfg.swap = it })
-        root.addView(toggle("타블릿을 누르는 동안 K1 입력 (펜 클릭 방식)", Cfg.tapK1) { Cfg.tapK1 = it })
+        root.addView(Ui.note(this, "타블릿 영역을 누를 때 — 실행 화면 위쪽 '터치' 버튼으로도 바꿀 수 있습니다"))
+        root.addView(Ui.chips(this, listOf("커서만 (호버)", "누르는 동안 K1", "터치 플레이"), Cfg.touchMode) { Cfg.touchMode = it })
+        root.addView(Ui.note(this, "터치 플레이: 손가락을 대는 자리로 커서가 가고 바로 클릭합니다. 손가락마다 K1·K2를 번갈아 써서 연타·슬라이더도 됩니다."))
         root.addView(toggle("오른쪽 위 ESC 버튼 (일시정지)", Cfg.escButton) { Cfg.escButton = it })
         root.addView(toggle("누를 때 진동", Cfg.haptic) { Cfg.haptic = it })
 

@@ -225,6 +225,8 @@ object Hid {
         if (Keys.MOUSE_LEFT in codes) buttons = buttons or 1
         if (Keys.MOUSE_RIGHT in codes) buttons = buttons or 2
         worker.post {
+            // 기다리는 커서 이동이 있으면 먼저 보낸다: 클릭이 새 위치에 들어가도록.
+            if (movePending) { worker.removeCallbacks(sendMove); sendMove.run() }
             if (!report.contentEquals(keyReport)) {
                 keyReport = report
                 host?.let { d -> runCatching { hid?.sendReport(d, KEYBOARD_ID, report) } }

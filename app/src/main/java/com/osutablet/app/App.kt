@@ -54,8 +54,10 @@ object Cfg {
     var buttonSize: Int get() = int("buttonSize", 150, 90, 260); set(v) = put("buttonSize", v)
     /** 왼손잡이: K1·K2 를 오른쪽/왼쪽이 아니라 반대로. */
     var swap: Boolean get() = prefs.getBoolean("swap", false); set(v) = put("swap", v)
-    /** 타블릿을 누르고 있는 동안 K1 도 누름(펜 클릭 방식). */
-    var tapK1: Boolean get() = prefs.getBoolean("tapK1", false); set(v) = put("tapK1", v)
+    /** 타블릿 영역을 누를 때(TabletView.TOUCH_*): 0 커서만, 1 누르는 동안 K1, 2 터치 플레이. 예전 tapK1 설정을 이어받는다. */
+    var touchMode: Int
+        get() = int("touchMode", if (prefs.getBoolean("tapK1", false)) 1 else 0, 0, 2)
+        set(v) = put("touchMode", v)
     var haptic: Boolean get() = prefs.getBoolean("haptic", true); set(v) = put("haptic", v)
     var trail: Boolean get() = prefs.getBoolean("trail", true); set(v) = put("trail", v)
     /** 실행 화면 오른쪽 위 ESC(일시정지) 버튼. */
