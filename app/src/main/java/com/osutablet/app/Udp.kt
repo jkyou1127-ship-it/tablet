@@ -43,11 +43,12 @@ object Udp {
         private set
     /** 수신 프로그램 10 이상: 펜 패킷('C' 'T')으로 절대 위치를 보낼 수 있음(답의 상태 비트 1). */
     @Volatile var penCapable = false
+        private set
     /** 수신 프로그램 13 이상: 펜 패킷의 '마우스 방식' 비트를 안다. */
     @Volatile var mouseFlagCapable = false
+        private set
     /** 지금 펜 끝으로 클릭하는가(펜 방식). 마우스 방식이면 K1/K2 는 키 그대로. */
     val penClicks: Boolean get() = penCapable && !(Cfg.pcInput == 1 && mouseFlagCapable)
-        private set
     private val sentAt = java.util.concurrent.atomic.AtomicLongArray(64)
     private var rx: Thread? = null
 
