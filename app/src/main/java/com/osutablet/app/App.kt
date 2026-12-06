@@ -63,6 +63,12 @@ object Cfg {
     /** 실행 화면 오른쪽 위 ESC(일시정지) 버튼. */
     var escButton: Boolean get() = prefs.getBoolean("escButton", true); set(v) = put("escButton", v)
 
+    /** 커스텀 배치(배치 편집 화면에서 만든 것)를 쓸지. 끄면 위 설정으로 만든 기본 배치. */
+    var customLayout: Boolean get() = prefs.getBoolean("customLayout", false); set(v) = put("customLayout", v)
+    var layoutJson: String
+        get() = prefs.getString("layoutJson", "") ?: ""
+        set(v) { prefs.edit().putString("layoutJson", v).apply() }
+
     /** 블루투스로 PC 에 보일 장치 종류(Hid.POINTER_*). 기본은 펜 타블릿. */
     var pointerKind: Int get() = int("pointerKind", Hid.POINTER_PEN, 0, 1); set(v) = put("pointerKind", v)
     /** 연결 방식(Link.MODE_*). */
@@ -110,9 +116,22 @@ object Keys {
         add("마우스 오른쪽" to MOUSE_RIGHT)
     }
 
-    fun name(code: Int): String = choices.firstOrNull { it.second == code }?.first ?: "?"
+    /** 키 버튼에 넣을 수 있는 키 전체(컨트롤 패드 키 고르기처럼). */
+    val all: List<Pair<String, Int>> = buildList {
+        add("Esc" to ESC); add("` (빠른 재시작)" to 0x35); add("Space" to 0x2C); add("Enter" to 0x28); add("Tab" to 0x2B)
+        add("Backspace" to 0x2A); add("Shift" to 0xE1); add("Ctrl" to 0xE0); add("Alt" to 0xE2)
+        add("↑" to 0x52); add("↓" to 0x51); add("←" to 0x50); add("→" to 0x4F)
+        for (ch in 'A'..'Z') add(ch.toString() to (0x04 + (ch - 'A')))
+        for (n in 1..9) add(n.toString() to (0x1E + n - 1)); add("0" to 0x27)
+        for (n in 1..12) add("F$n" to (0x3A + n - 1))
+        add("-" to 0x2D); add("=" to 0x2E); add("[" to 0x2F); add("]" to 0x30); add(";" to 0x33); add("'" to 0x34)
+        add("," to 0x36); add("." to 0x37); add("/" to 0x38)
+        add("마우스 왼쪽" to MOUSE_LEFT); add("마우스 오른쪽" to MOUSE_RIGHT)
+    }
+
+    fun name(code: Int): String = (choices.firstOrNull { it.second == code } ?: all.firstOrNull { it.second == code })?.first ?: "?"
     fun short(code: Int): String = when (code) {
-        MOUSE_LEFT -> "M1"; MOUSE_RIGHT -> "M2"; else -> name(code)
+        MOUSE_LEFT -> "M1"; MOUSE_RIGHT -> "M2"; 0x35 -> "`"; else -> name(code)
     }
 }
 

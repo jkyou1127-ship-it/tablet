@@ -71,13 +71,11 @@ class PlayActivity : Activity() {
 class TabletView(ctx: Context) : View(ctx) {
     private val d = resources.displayMetrics.density
 
-    // 영역 (px)
-    private val k1Rect = RectF()
-    private val k2Rect = RectF()
+    // 배치: 조각들과 그 화면 위 사각형(px). 뒤에 있는 조각이 위에 그려지고 먼저 눌린다.
+    private var parts: List<Part> = emptyList()
+    private val rects = ArrayList<RectF>()
     private val panel = RectF()
     private val area = RectF()
-    private val escRect = RectF()
-    private val touchRect = RectF()
 
     // 설정 (화면을 열 때 읽음)
     private var k1 = Cfg.k1
@@ -89,10 +87,9 @@ class TabletView(ctx: Context) : View(ctx) {
     private var nextSlot = 1
     private var haptic = Cfg.haptic
     private var showTrail = Cfg.trail
-    private var showEsc = Cfg.escButton
     private var smooth = Cfg.smoothing / 100f
 
-    // 터치 상태: pointerId → 대상
+    // 터치 상태: pointerId → 조각 번호(또는 T_PEN, T_NONE)
     private val targets = HashMap<Int, Int>()
     private var penId = -1
     private var hasPos = false
@@ -100,7 +97,10 @@ class TabletView(ctx: Context) : View(ctx) {
     private var sy = 0.5f
     private var lastPressed: Set<Int> = emptySet()
     private var lastSent: Set<Int> = emptySet()
-    private val counts = IntArray(3)
+    private var k1On = false
+    private var k2On = false
+    private var keyPartsOn: Set<Int> = emptySet()
+    private var counts = IntArray(0)
 
     // 커서 꼬리
     private val trailX = FloatArray(TRAIL)
@@ -134,7 +134,7 @@ class TabletView(ctx: Context) : View(ctx) {
 
     fun start() {
         k1 = Cfg.k1; k2 = Cfg.k2; touchMode = Cfg.touchMode; haptic = Cfg.haptic
-        showTrail = Cfg.trail; showEsc = Cfg.escButton; smooth = Cfg.smoothing / 100f
+        showTrail = Cfg.trail; smooth = Cfg.smoothing / 100f
         layoutParts(width, height)
         removeCallbacks(statusTick); post(statusTick)
     }
@@ -145,6 +145,7 @@ class TabletView(ctx: Context) : View(ctx) {
         targets.clear(); fingers.clear(); penId = -1
         lastPressed = emptySet()
         lastSent = emptySet()
+        k1On = false; k2On = false; keyPartsOn = emptySet()
         Link.releaseAll()
         invalidate()
     }
@@ -153,13 +154,11 @@ class TabletView(ctx: Context) : View(ctx) {
 
     private fun layoutParts(w: Int, h: Int) {
         if (w == 0 || h == 0) return
-        val m = 12 * d
-        val top = 40 * d
-        val col = (Cfg.buttonSize * d).coerceAtMost(w * 0.3f)
-        val left = RectF(m, top, m + col, h - m)
-        val right = RectF(w - m - col, top, w - m, h - m)
-        if (Cfg.swap) { k1Rect.set(right); k2Rect.set(left) } else { k1Rect.set(left); k2Rect.set(right) }
-        panel.set(left.right + m, top, right.left - m, h - m)
+        parts = TabLayout.current(w.toFloat(), h.toFloat(), d)
+        rects.clear()
+        for (p in parts) rects += RectF(p.x * w, p.y * h, (p.x + p.w) * w, (p.y + p.h) * h)
+        if (counts.size != parts.size) counts = IntArray(parts.size)
+        panel.set(rects[parts.indexOfFirst { it.kind == Part.PANEL }])
 
         // 패널 안의 타블릿 영역: 비율 맞춤 → 크기 → 위치
         val inset = 10 * d
@@ -176,10 +175,12 @@ class TabletView(ctx: Context) : View(ctx) {
         val ax = panel.left + inset + (pw - aw) * Cfg.areaX / 100f
         val ay = panel.top + inset + (ph - ah) * Cfg.areaY / 100f
         area.set(ax, ay, ax + aw, ay + ah)
-
-        escRect.set(w - m - 64 * d, 6 * d, w - m, 34 * d)
-        touchRect.set(escRect.left - 10 * d - 92 * d, 6 * d, escRect.left - 10 * d, 34 * d)
         invalidate()
+    }
+
+    private fun hit(x: Float, y: Float): Int {
+        for (i in rects.indices.reversed()) if (rects[i].contains(x, y)) return i
+        return -1
     }
 
     // ── 터치 ──
@@ -191,20 +192,19 @@ class TabletView(ctx: Context) : View(ctx) {
                 val i = e.actionIndex
                 val id = e.getPointerId(i)
                 val x = e.getX(i); val y = e.getY(i)
+                val h = hit(x, y)
                 val t = when {
-                    showEsc && escRect.contains(x, y) -> T_ESC
-                    touchRect.contains(x, y) -> T_TOGGLE
-                    k1Rect.contains(x, y) -> T_K1
-                    k2Rect.contains(x, y) -> T_K2
-                    panel.contains(x, y) && (penId == -1 || touchMode == TOUCH_PLAY) -> T_PEN
-                    else -> T_NONE
+                    h < 0 -> T_NONE
+                    parts[h].kind == Part.PANEL -> if (penId == -1 || touchMode == TOUCH_PLAY) T_PEN else T_NONE
+                    else -> h
                 }
                 targets[id] = t
-                if (t == T_TOGGLE) {
+                if (t >= 0 && parts[t].kind == Part.TOUCH) {
                     // 터치 플레이 켜고 끄기 (설정에 저장)
                     touchMode = if (touchMode == TOUCH_PLAY) TOUCH_HOVER else TOUCH_PLAY
                     Cfg.touchMode = touchMode
                     fingers.clear()
+                    if (haptic) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING)
                 }
                 if (t == T_PEN) {
                     val first = penId == -1
@@ -275,6 +275,8 @@ class TabletView(ctx: Context) : View(ctx) {
         invalidate()
     }
 
+    private fun held(kind: Int) = targets.values.any { it >= 0 && parts[it].kind == kind }
+
     /**
      * 지금 눌린 입력을 계산해서, 바뀌었으면 PC 로 보낸다.
      * 펜으로 연결됐을 때(Link.penClicks)는 K1/K2 를 키 대신 펜 끝 누르기로 보낸다: osu!lazer 는 Windows 펜이
@@ -284,30 +286,31 @@ class TabletView(ctx: Context) : View(ctx) {
         val penClick = Link.penClicks
         if (force && !penClick) {
             // 키를 잠깐 떼서 보낸다(같은 키로 새 클릭을 만들 때).
-            val released = lastPressed - fingers.values.map { if (it == 1) k1 else k2 }.toSet()
-            lastPressed = released
+            val released = lastSent - fingers.values.map { if (it == 1) k1 else k2 }.toSet()
             lastSent = released
             Link.setPressed(released)
+            k1On = k1On && 1 !in fingers.values; k2On = k2On && 2 !in fingers.values
         }
-        val v = targets.values
-        val k1Down = T_K1 in v || (touchMode == TOUCH_HOLD && penId != -1) || 1 in fingers.values
-        val k2Down = T_K2 in v || 2 in fingers.values
-        val escDown = T_ESC in v
+        val k1Down = held(Part.K1) || (touchMode == TOUCH_HOLD && penId != -1) || 1 in fingers.values
+        val k2Down = held(Part.K2) || 2 in fingers.values
+        val keyParts = targets.values.filter { it >= 0 && parts[it].kind == Part.KEY }.toSet()
         val now = HashSet<Int>(4)
         if (k1Down) now += k1
         if (k2Down) now += k2
-        if (escDown) now += Keys.ESC
-        val wasK1 = k1 in lastPressed; val wasK2 = k2 in lastPressed
-        val newPress = (k1Down && !wasK1) || (k2Down && !wasK2) || force
-        if (k1Down && !wasK1) press(1)
-        if (k2Down && !wasK2) press(2)
-        if (escDown && Keys.ESC !in lastPressed) press(0)
+        for (i in keyParts) now += parts[i].key
+        val newPress = (k1Down && !k1On) || (k2Down && !k2On) || force
+        if (k1Down && !k1On) press(parts.indexOfFirst { it.kind == Part.K1 })
+        if (k2Down && !k2On) press(parts.indexOfFirst { it.kind == Part.K2 })
+        for (i in keyParts) if (i !in keyPartsOn) press(i)
+        k1On = k1Down; k2On = k2Down; keyPartsOn = keyParts
         lastPressed = now
 
-        val sent: Set<Int> = if (!penClick) now else HashSet(now).apply {
-            if (remove(k1) or remove(k2)) add(Keys.MOUSE_LEFT)
+        // 펜 연결: K1·K2 는 펜 끝으로, 키 버튼은 키 그대로.
+        val sent: Set<Int> = if (!penClick) now else HashSet<Int>().apply {
+            for (i in keyParts) add(parts[i].key)
+            if (k1Down || k2Down) add(Keys.MOUSE_LEFT)
         }
-        if (penClick && newPress && Keys.MOUSE_LEFT in sent && Keys.MOUSE_LEFT in lastSent) {
+        if (penClick && newPress && (k1Down || k2Down) && Keys.MOUSE_LEFT in lastSent) {
             Link.setPressed(sent - Keys.MOUSE_LEFT)   // 새 클릭: 펜 끝을 잠깐 뗀다
             lastSent = sent - Keys.MOUSE_LEFT
         }
@@ -318,49 +321,36 @@ class TabletView(ctx: Context) : View(ctx) {
         invalidate()
     }
 
-    private fun press(which: Int) {
-        counts[which]++
+    private fun press(i: Int) {
+        if (i in counts.indices) counts[i]++
         if (haptic) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING)
     }
 
     // ── 그리기 ──
 
     override fun onDraw(c: Canvas) {
-        if (width == 0) return
-        drawPanel(c)
-        drawKey(c, k1Rect, Theme.K1, "K1", k1, k1 in lastPressed, counts[1])
-        drawKey(c, k2Rect, Theme.K2, "K2", k2, k2 in lastPressed, counts[2])
+        if (width == 0 || parts.isEmpty()) return
+        parts.forEachIndexed { i, p ->
+            val r = rects[i]
+            when (p.kind) {
+                Part.PANEL -> drawPanel(c, p.shownColor())
+                Part.K1 -> drawKey(c, r, p.shownColor(), p.shownLabel(), Keys.short(k1), k1On, counts[i])
+                Part.K2 -> drawKey(c, r, p.shownColor(), p.shownLabel(), Keys.short(k2), k2On, counts[i])
+                Part.KEY -> drawKey(c, r, p.shownColor(), p.shownLabel(), if (p.label.isEmpty()) "" else Keys.short(p.key), i in keyPartsOn, counts[i])
+                Part.TOUCH -> {
+                    val on = touchMode == TOUCH_PLAY
+                    drawKey(c, r, if (p.color != 0) p.color else Theme.K1, if (on) "터치 켜짐" else "터치 꺼짐", "", on, 0)
+                }
+            }
+        }
 
         // 왼쪽 위 상태 줄 (컨트롤 패드와 같은 색: 연결되면 초록, 아니면 주황)
         small.color = if (connected) Theme.OK else Theme.WAIT
         small.textAlign = Paint.Align.LEFT
         c.drawText((if (connected) "● " else "○ ") + status, 14 * d, 26 * d, small)
-
-        // 터치 플레이 켜고 끄기
-        run {
-            val on = touchMode == TOUCH_PLAY
-            fill.color = if (on) Theme.K1 else Theme.CARD
-            c.drawRoundRect(touchRect, 14 * d, 14 * d, fill)
-            stroke.color = if (on) Theme.K1 else Theme.LINE; stroke.strokeWidth = 1 * d
-            c.drawRoundRect(touchRect, 14 * d, 14 * d, stroke)
-            small.color = if (on) Color.BLACK else Theme.TEXT
-            small.textAlign = Paint.Align.CENTER
-            c.drawText(if (on) "터치 켜짐" else "터치 꺼짐", touchRect.centerX(), touchRect.centerY() + small.textSize * 0.35f, small)
-        }
-
-        if (showEsc) {
-            val on = Keys.ESC in lastPressed
-            fill.color = if (on) Theme.TEXT else Theme.CARD
-            c.drawRoundRect(escRect, 14 * d, 14 * d, fill)
-            stroke.color = Theme.LINE; stroke.strokeWidth = 1 * d
-            c.drawRoundRect(escRect, 14 * d, 14 * d, stroke)
-            small.color = if (on) Color.BLACK else Theme.TEXT
-            small.textAlign = Paint.Align.CENTER
-            c.drawText("ESC", escRect.centerX(), escRect.centerY() + small.textSize * 0.35f, small)
-        }
     }
 
-    private fun drawPanel(c: Canvas) {
+    private fun drawPanel(c: Canvas, accent: Int) {
         // 트랙패드처럼: 옅게 채운 판 + 테두리
         val r = minOf(panel.width(), panel.height()) * 0.06f
         fill.color = Theme.shade(0xFF9AA4B5.toInt(), 0.14f)
@@ -376,16 +366,17 @@ class TabletView(ctx: Context) : View(ctx) {
         c.drawRoundRect(panel, r, r, stroke)
 
         // 타블릿 영역
+        val rgb = accent and 0x00FFFFFF
         val ar = 10 * d
-        fill.color = Theme.K1 and 0x00FFFFFF or 0x12000000
+        fill.color = rgb or 0x12000000
         c.drawRoundRect(area, ar, ar, fill)
-        stroke.color = Theme.K1 and 0x00FFFFFF or 0xCC000000.toInt(); stroke.strokeWidth = 2 * d
+        stroke.color = rgb or 0xCC000000.toInt(); stroke.strokeWidth = 2 * d
         c.drawRoundRect(area, ar, ar, stroke)
-        small.color = Theme.K1 and 0x00FFFFFF or 0xCC000000.toInt()
+        small.color = rgb or 0xCC000000.toInt()
         small.textAlign = Paint.Align.LEFT
         c.drawText("타블릿 영역 · " + Aspect.names[Cfg.aspect], area.left + 10 * d, area.top + 20 * d, small)
         // 가운데 십자
-        stroke.color = Theme.K1 and 0x00FFFFFF or 0x55000000; stroke.strokeWidth = 1 * d
+        stroke.color = rgb or 0x55000000; stroke.strokeWidth = 1 * d
         val cx = area.centerX(); val cy = area.centerY(); val l = 9 * d
         c.drawLine(cx - l, cy, cx + l, cy, stroke); c.drawLine(cx, cy - l, cx, cy + l, stroke)
 
@@ -406,7 +397,7 @@ class TabletView(ctx: Context) : View(ctx) {
                 if (trailT[b] == 0L || age > TRAIL_MS) break
                 anyAlive = true
                 val life = 1f - age / TRAIL_MS.toFloat()
-                stroke.color = Color.argb((life * 220).toInt(), 0xFF, 0x66, 0xAA)
+                stroke.color = Color.argb((life * 220).toInt(), Color.red(accent), Color.green(accent), Color.blue(accent))
                 stroke.strokeWidth = (2 + life * 6) * d
                 c.drawLine(trailX[b], trailY[b], trailX[a], trailY[a], stroke)
             }
@@ -420,49 +411,55 @@ class TabletView(ctx: Context) : View(ctx) {
             fill.color = if (penId != -1) Color.WHITE else 0x66FFFFFF
             c.drawCircle(px, py, 7 * d, fill)
             if (penId != -1) {
-                stroke.color = Theme.K1; stroke.strokeWidth = 2 * d
+                stroke.color = accent; stroke.strokeWidth = 2 * d
                 c.drawCircle(px, py, 12 * d, stroke)
             }
         }
     }
 
     /** 컨트롤 패드 버튼 모양: 눌리지 않으면 색을 어둡게 섞어 채우고 테두리, 눌리면 원래 색으로 꽉 채움. */
-    private fun drawKey(c: Canvas, r: RectF, color: Int, label: String, code: Int, pressed: Boolean, count: Int) {
-        val rad = minOf(r.width(), r.height()) * 0.14f
+    private fun drawKey(c: Canvas, r: RectF, color: Int, label: String, sub: String, pressed: Boolean, count: Int) =
+        KeyPainter.draw(c, r, color, label, sub, pressed, count, d, fill, stroke, text, small)
+
+    companion object {
+        const val T_NONE = -1
+        const val T_PEN = -2
+        const val TOUCH_HOVER = 0
+        const val TOUCH_HOLD = 1
+        const val TOUCH_PLAY = 2
+        const val TRAIL = 24
+        const val TRAIL_MS = 180L
+    }
+}
+
+/** 실행 화면과 배치 편집 화면이 같이 쓰는 버튼 그리기. */
+object KeyPainter {
+    fun luminance(c: Int): Float =
+        (0.299f * Color.red(c) + 0.587f * Color.green(c) + 0.114f * Color.blue(c)) / 255f
+
+    fun draw(c: Canvas, r: RectF, color: Int, label: String, sub: String, pressed: Boolean, count: Int,
+             d: Float, fill: Paint, stroke: Paint, text: Paint, small: Paint) {
+        val rad = minOf(r.width(), r.height()) * if (r.height() < 48 * d) 0.5f else 0.14f
         fill.color = if (pressed) color else Theme.shade(color, 0.38f)
         c.drawRoundRect(r, rad, rad, fill)
         stroke.color = color; stroke.strokeWidth = 1.5f * d
         c.drawRoundRect(r, rad, rad, stroke)
 
         val onLit = if (luminance(color) > 0.5f) Color.BLACK else Color.WHITE
+        val tall = r.height() >= 90 * d
         text.color = if (pressed) onLit else Theme.TEXT
-        text.textSize = (r.width() * 0.3f).coerceIn(18 * d, 56 * d)
+        text.textSize = minOf((r.width() * 0.3f).coerceIn(13 * d, 56 * d), r.height() * 0.45f, r.width() / (label.length.coerceAtLeast(1) * 0.62f))
+        text.isFakeBoldText = true
         c.drawText(label, r.centerX(), r.centerY() - (text.descent() + text.ascent()) / 2, text)
 
-        // 아래쪽에 입력하는 키 이름, 오른쪽 위에 누른 횟수
+        // 아래쪽에 입력하는 키 이름, 오른쪽 위에 누른 횟수 (버튼이 충분히 클 때만)
+        if (!tall) return
         small.textAlign = Paint.Align.CENTER
         small.color = if (pressed) 0xAA000000.toInt() else 0xAAFFFFFF.toInt()
-        c.drawText(Keys.short(code), r.centerX(), r.bottom - 16 * d, small)
+        if (sub.isNotEmpty()) c.drawText(sub, r.centerX(), r.bottom - 16 * d, small)
         if (count > 0) {
             small.textAlign = Paint.Align.RIGHT
             c.drawText(count.toString(), r.right - 10 * d, r.top + 22 * d, small)
         }
-    }
-
-    private fun luminance(c: Int): Float =
-        (0.299f * Color.red(c) + 0.587f * Color.green(c) + 0.114f * Color.blue(c)) / 255f
-
-    companion object {
-        const val T_NONE = 0
-        const val T_K1 = 1
-        const val T_K2 = 2
-        const val T_PEN = 3
-        const val T_ESC = 4
-        const val T_TOGGLE = 5
-        const val TOUCH_HOVER = 0
-        const val TOUCH_HOLD = 1
-        const val TOUCH_PLAY = 2
-        const val TRAIL = 24
-        const val TRAIL_MS = 180L
     }
 }

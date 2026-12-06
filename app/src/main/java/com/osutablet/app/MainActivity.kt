@@ -202,6 +202,24 @@ class MainActivity : Activity() {
         root.addView(toggle("오른쪽 위 ESC 버튼 (일시정지)", Cfg.escButton) { Cfg.escButton = it })
         root.addView(toggle("누를 때 진동", Cfg.haptic) { Cfg.haptic = it })
 
+        // --- 배치 (커스텀) ---
+        root.addView(Ui.section(this, "배치 (커스텀)"))
+        root.addView(Ui.note(this, "컨트롤 패드처럼 실행 화면을 직접 꾸밉니다. 타블릿 판 · K1 · K2 · 터치 버튼을 옮기고 크기를 바꾸고, 아무 키나 넣은 버튼(Esc, ` 빠른 재시작 등)을 더할 수 있습니다."))
+        val custom = toggle("커스텀 배치 쓰기", Cfg.customLayout) { on ->
+            if (on && TabLayout.fromJson(Cfg.layoutJson) == null) {
+                // 아직 만든 배치가 없으면 편집 화면부터 연다.
+                customSwitch?.isChecked = false
+                startActivity(Intent(this, EditorActivity::class.java))
+            } else Cfg.customLayout = on
+        }
+        customSwitch = custom
+        root.addView(custom)
+        root.addView(Button(this).apply {
+            text = "배치 편집"
+            setOnClickListener { startActivity(Intent(this@MainActivity, EditorActivity::class.java)) }
+        })
+        root.addView(Ui.note(this, "커스텀 배치를 쓰는 동안에는 위의 버튼 폭 · 좌우 바꾸기 · ESC 버튼 설정 대신 편집한 배치를 씁니다. 타블릿 영역 설정(크기 · 비율 · 위치)은 판 안에서 그대로 적용됩니다."))
+
         // --- 도움말 ---
         root.addView(Ui.section(this, "osu! 설정 팁"))
         root.addView(Ui.note(this,
@@ -228,6 +246,8 @@ class MainActivity : Activity() {
         setContentView(scroll)
         showMode()
     }
+
+    private var customSwitch: Switch? = null
 
     private fun toggle(label: String, on: Boolean, set: (Boolean) -> Unit) = Switch(this).apply {
         text = label; textSize = 14f; isChecked = on
@@ -289,6 +309,7 @@ class MainActivity : Activity() {
         super.onResume()
         Link.onVisible(true)
         ui.post(tick)
+        customSwitch?.let { if (it.isChecked != Cfg.customLayout) it.isChecked = Cfg.customLayout }
         Updater.autoCheck(this)
     }
 
