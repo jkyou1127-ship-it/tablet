@@ -205,15 +205,15 @@ class MainActivity : Activity() {
         // --- 배치 (커스텀) ---
         root.addView(Ui.section(this, "배치 (커스텀)"))
         root.addView(Ui.note(this, "컨트롤 패드처럼 실행 화면을 직접 꾸밉니다. 타블릿 판 · K1 · K2 · 터치 버튼을 옮기고 크기를 바꾸고, 아무 키나 넣은 버튼(Esc, ` 빠른 재시작 등)을 더할 수 있습니다."))
-        val custom = toggle("커스텀 배치 쓰기", Cfg.customLayout) { on ->
+        val customToggle = toggle("커스텀 배치 쓰기", Cfg.customLayout) { on ->
             if (on && TabLayout.fromJson(Cfg.layoutJson) == null) {
                 // 아직 만든 배치가 없으면 편집 화면부터 연다.
                 customSwitch?.isChecked = false
                 startActivity(Intent(this, EditorActivity::class.java))
             } else Cfg.customLayout = on
         }
-        customSwitch = custom
-        root.addView(custom)
+        customSwitch = customToggle
+        root.addView(customToggle)
         root.addView(Button(this).apply {
             text = "배치 편집"
             setOnClickListener { startActivity(Intent(this@MainActivity, EditorActivity::class.java)) }
