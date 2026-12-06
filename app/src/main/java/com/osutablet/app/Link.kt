@@ -19,6 +19,9 @@ object Link {
     fun penUp() { if (udp) Udp.penUp() else Hid.penUp() }
     fun move(nx: Float, ny: Float) = if (udp) Udp.move(nx, ny) else Hid.move(nx, ny)
     fun setPressed(codes: Collection<Int>) = if (udp) Udp.setPressed(codes) else Hid.setPressed(codes)
+    /** 펜으로 PC 에 들어가는 중인가: 그러면 클릭은 키 대신 펜 끝으로 보낸다. */
+    val penClicks: Boolean get() = if (udp) Udp.penCapable else Hid.penActive
+
     fun releaseAll() = setPressed(emptyList())
 
     fun setActive(on: Boolean) { if (udp) Udp.setActive(on) }

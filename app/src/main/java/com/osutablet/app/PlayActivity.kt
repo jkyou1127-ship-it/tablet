@@ -99,6 +99,7 @@ class TabletView(ctx: Context) : View(ctx) {
     private var sx = 0.5f
     private var sy = 0.5f
     private var lastPressed: Set<Int> = emptySet()
+    private var lastSent: Set<Int> = emptySet()
     private val counts = IntArray(3)
 
     // 커서 꼬리
@@ -143,6 +144,7 @@ class TabletView(ctx: Context) : View(ctx) {
         if (penId != -1) Link.penUp()
         targets.clear(); fingers.clear(); penId = -1
         lastPressed = emptySet()
+        lastSent = emptySet()
         Link.releaseAll()
         invalidate()
     }
@@ -273,12 +275,18 @@ class TabletView(ctx: Context) : View(ctx) {
         invalidate()
     }
 
-    /** 지금 눌린 입력을 계산해서, 바뀌었으면 PC 로 보낸다. */
+    /**
+     * 지금 눌린 입력을 계산해서, 바뀌었으면 PC 로 보낸다.
+     * 펜으로 연결됐을 때(Link.penClicks)는 K1/K2 를 키 대신 펜 끝 누르기로 보낸다: osu!lazer 는 Windows 펜이
+     * 판 위에 있는 동안 Z/X 키를 받지 않기 때문. 이미 펜 끝이 닿아 있는데 새로 누르면 한 번 뗐다가 다시 댄다.
+     */
     private fun update(force: Boolean = false) {
-        if (force) {
+        val penClick = Link.penClicks
+        if (force && !penClick) {
             // 키를 잠깐 떼서 보낸다(같은 키로 새 클릭을 만들 때).
             val released = lastPressed - fingers.values.map { if (it == 1) k1 else k2 }.toSet()
             lastPressed = released
+            lastSent = released
             Link.setPressed(released)
         }
         val v = targets.values
@@ -290,12 +298,22 @@ class TabletView(ctx: Context) : View(ctx) {
         if (k2Down) now += k2
         if (escDown) now += Keys.ESC
         val wasK1 = k1 in lastPressed; val wasK2 = k2 in lastPressed
+        val newPress = (k1Down && !wasK1) || (k2Down && !wasK2) || force
         if (k1Down && !wasK1) press(1)
         if (k2Down && !wasK2) press(2)
         if (escDown && Keys.ESC !in lastPressed) press(0)
-        if (now != lastPressed) {
-            lastPressed = now
-            Link.setPressed(now)
+        lastPressed = now
+
+        val sent: Set<Int> = if (!penClick) now else HashSet(now).apply {
+            if (remove(k1) or remove(k2)) add(Keys.MOUSE_LEFT)
+        }
+        if (penClick && newPress && Keys.MOUSE_LEFT in sent && Keys.MOUSE_LEFT in lastSent) {
+            Link.setPressed(sent - Keys.MOUSE_LEFT)   // 새 클릭: 펜 끝을 잠깐 뗀다
+            lastSent = sent - Keys.MOUSE_LEFT
+        }
+        if (sent != lastSent) {
+            lastSent = sent
+            Link.setPressed(sent)
         }
         invalidate()
     }

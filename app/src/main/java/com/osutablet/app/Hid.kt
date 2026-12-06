@@ -53,6 +53,8 @@ object Hid {
     @Volatile private var inRange = false
     /** 지금 등록된 장치 종류: true = 펜 타블릿(디지타이저), false = 절대 좌표 마우스. */
     @Volatile private var registeredPen = true
+    /** 펜 타블릿 장치로 등록돼 있는가(클릭을 펜 끝으로 보낸다). */
+    val penActive: Boolean get() = registeredPen
     @Volatile private var keyReport = ByteArray(8)
     @Volatile private var movePending = false
     private var lastMoveAt = 0L
