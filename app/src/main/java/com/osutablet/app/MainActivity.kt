@@ -67,9 +67,14 @@ class MainActivity : Activity() {
         btBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         btBox.addView(Ui.note(this,
             "처음 한 번: 'PC에서 검색 허용'을 누른 뒤 PC의 블루투스 설정 > 장치 추가에서 이 휴대폰을 찾아 연결하세요. " +
-                "PC에는 타블릿(절대 좌표 포인터)과 키보드로 인식됩니다.\n" +
+                "PC에는 펜 타블릿과 키보드로 인식됩니다.\n" +
                 "컨트롤 패드 등 다른 블루투스 키보드 앱으로 이미 페어링했다면, 양쪽에서 페어링을 지우고 이 화면을 켠 채로 다시 페어링하세요. " +
                 "다른 블루투스 키보드 앱은 꺼 두어야 합니다."))
+        btBox.addView(Ui.note(this, "PC에 보일 장치 — 바꾸면 PC에서 페어링을 지우고 다시 연결해야 합니다"))
+        btBox.addView(Ui.chips(this, listOf("펜 타블릿 (권장)", "절대 좌표 마우스"), Cfg.pointerKind) {
+            Cfg.pointerKind = it; Link.ensure()
+            Toast.makeText(this, "PC 블루투스 설정에서 이 휴대폰을 제거한 뒤 다시 연결하세요", Toast.LENGTH_LONG).show()
+        })
         btBox.addView(Button(this).apply { text = "PC에서 검색 허용 (5분)"; setOnClickListener { discoverable() } })
         btBox.addView(Ui.note(this, "페어링된 기기 — 눌러서 연결"))
         devices = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -197,7 +202,8 @@ class MainActivity : Activity() {
         root.addView(Ui.section(this, "osu! 설정 팁"))
         root.addView(Ui.note(this,
             "• osu! 키 설정을 K1 = Z, K2 = X 로 두세요(기본값).\n" +
-                "• 커서가 안 움직이면 osu! 설정 > 입력에서 '원시 입력(Raw input)'을 껐다 켜 보세요.\n" +
+                "• 블루투스 펜 타블릿: 손가락을 대고 있는 동안 펜이 '떠 있는' 상태로 커서만 움직이고, 클릭은 K1/K2로 합니다.\n" +
+                "• 커서가 osu!에서만 안 움직이면 osu! 설정 > 입력의 '원시 입력(Raw input)'을 꺼 보세요(Windows Ink 펜 입력은 원시 입력으로 들어오지 않습니다).\n" +
                 "• 모니터가 여러 대면 커서는 주 모니터에 맞춰집니다.\n" +
                 "• 블루투스는 초당 약 120번까지 위치를 보냅니다. 지연이 더 적은 쪽은 Wi-Fi · USB 방식입니다."))
         root.addView(Button(this).apply {

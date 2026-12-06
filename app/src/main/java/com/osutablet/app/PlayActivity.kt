@@ -135,6 +135,7 @@ class TabletView(ctx: Context) : View(ctx) {
 
     fun stop() {
         removeCallbacks(statusTick)
+        if (penId != -1) Link.penUp()
         targets.clear(); penId = -1
         lastPressed = emptySet()
         Link.releaseAll()
@@ -206,10 +207,11 @@ class TabletView(ctx: Context) : View(ctx) {
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
                 val id = e.getPointerId(e.actionIndex)
                 targets.remove(id)
-                if (id == penId) penId = -1
+                if (id == penId) { penId = -1; Link.penUp() }
                 update()
             }
             MotionEvent.ACTION_CANCEL -> {
+                if (penId != -1) Link.penUp()
                 targets.clear(); penId = -1
                 update()
             }

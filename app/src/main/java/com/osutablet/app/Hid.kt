@@ -28,6 +28,8 @@ object Hid {
     const val KEYBOARD_ID = 1
     const val POINTER_ID = 2
     const val AXIS_MAX = 32767
+    const val POINTER_PEN = 0
+    const val POINTER_MOUSE = 1
 
     /** 블루투스 규격상 리포트 간격은 약 7.5~11ms 가 한계라서, 그보다 자주 보내면 밀려서 오히려 늦어진다. */
     private const val MOVE_INTERVAL_MS = 8L
@@ -48,6 +50,9 @@ object Hid {
     @Volatile private var posX = AXIS_MAX / 2
     @Volatile private var posY = AXIS_MAX / 2
     @Volatile private var mouseButtons = 0
+    @Volatile private var inRange = false
+    /** 지금 등록된 장치 종류: true = 펜 타블릿(디지타이저), false = 절대 좌표 마우스. */
+    @Volatile private var registeredPen = true
     @Volatile private var keyReport = ByteArray(8)
     @Volatile private var movePending = false
     private var lastMoveAt = 0L
@@ -107,9 +112,11 @@ object Hid {
     private fun register() {
         val h = hid ?: return
         if (registered) return
+        val pen = Cfg.pointerKind == POINTER_PEN
+        registeredPen = pen
         val sdp = BluetoothHidDeviceAppSdpSettings(
-            "osu! Tablet", "osu! Touch Tablet (absolute pointer + keys)", "osu! Tablet",
-            BluetoothHidDevice.SUBCLASS1_COMBO, HID_DESCRIPTOR,
+            "osu! Tablet", if (pen) "osu! Touch Pen Tablet + keys" else "osu! Touch Tablet (absolute mouse) + keys", "osu! Tablet",
+            BluetoothHidDevice.SUBCLASS1_COMBO, hidDescriptor(pen),
         )
         runCatching { h.registerApp(sdp, null, null, app.mainExecutor, callback) }
     }
@@ -126,6 +133,10 @@ object Hid {
     fun ensure() {
         val a = adapter
         if (a == null || !permitted() || !a.isEnabled) return
+        if (hid != null && registered && registeredPen != (Cfg.pointerKind == POINTER_PEN)) {
+            // 장치 종류를 바꿨으면 등록을 풀고 새 설명서로 다시 등록한다(PC 에서는 다시 페어링해야 한다).
+            stop()
+        }
         if (hid != null) { register(); if (registered) adoptConnected(); return }
         if (proxyRequested) return
         val ok = runCatching { a.getProfileProxy(app, listener, BluetoothProfile.HID_DEVICE) }.getOrDefault(false)
@@ -191,13 +202,20 @@ object Hid {
         runCatching { hid?.sendReport(d, POINTER_ID, pointerReport()) }
     }
 
-    fun pointerReport(): ByteArray {
-        val x = posX; val y = posY
-        return byteArrayOf(
-            mouseButtons.toByte(),
-            (x and 0xFF).toByte(), (x shr 8 and 0xFF).toByte(),
-            (y and 0xFF).toByte(), (y shr 8 and 0xFF).toByte(),
-        )
+    fun pointerReport(): ByteArray = if (registeredPen) penReport(posX, posY, inRange, mouseButtons)
+        else mouseReport(posX, posY, mouseButtons)
+
+    /** 펜이 판에 닿음(손가락을 댐): 펜이 '떠 있는' 상태(In Range)로 커서만 움직인다. */
+    fun penDown() {
+        if (inRange) return
+        inRange = true
+    }
+
+    /** 손가락을 뗌: 펜이 판에서 멀어진 것으로 알린다. 커서는 마지막 위치에 남는다. */
+    fun penUp() {
+        if (!inRange) return
+        inRange = false
+        worker.post { sendPointer() }
     }
 
     /** 지금 눌린 입력들(Keys 코드)을 통째로 알려 준다. 키보드와 마우스 버튼으로 나눠 보낸다. */
@@ -234,8 +252,35 @@ fun keyboardReport(codes: Collection<Int>): ByteArray {
     return r
 }
 
-/** HID 리포트 설명서: 키보드(리포트 1) + 절대 좌표 포인터(리포트 2). */
-val HID_DESCRIPTOR: ByteArray = intArrayOf(
+/** 절대 좌표 마우스 리포트: 버튼, X, Y. */
+fun mouseReport(x: Int, y: Int, buttons: Int): ByteArray = byteArrayOf(
+    buttons.toByte(),
+    (x and 0xFF).toByte(), (x shr 8 and 0xFF).toByte(),
+    (y and 0xFF).toByte(), (y shr 8 and 0xFF).toByte(),
+)
+
+/**
+ * 펜 리포트: [비트 0 팁(누름), 1 배럴, 2 반전, 3 지우개, 4 범위 안(In Range)] X, Y, 압력.
+ * K1/K2 가 '마우스 왼쪽'이면 팁, '마우스 오른쪽'이면 배럴 + 팁(Windows 에서 오른쪽 클릭)으로 보낸다.
+ */
+fun penReport(x: Int, y: Int, inRange: Boolean, buttons: Int): ByteArray {
+    val tip = buttons and 3 != 0
+    var flags = 0
+    if (tip) flags = flags or 1
+    if (buttons and 2 != 0) flags = flags or 2
+    if (inRange || tip) flags = flags or 0x10
+    return byteArrayOf(
+        flags.toByte(),
+        (x and 0xFF).toByte(), (x shr 8 and 0xFF).toByte(),
+        (y and 0xFF).toByte(), (y shr 8 and 0xFF).toByte(),
+        if (tip) 0xFF.toByte() else 0,
+    )
+}
+
+fun hidDescriptor(pen: Boolean): ByteArray = KEYBOARD_DESCRIPTOR + if (pen) PEN_DESCRIPTOR else MOUSE_DESCRIPTOR
+
+/** 키보드(리포트 1). */
+val KEYBOARD_DESCRIPTOR: ByteArray = intArrayOf(
     // 키보드
     0x05, 0x01,             // Usage Page (Generic Desktop)
     0x09, 0x06,             // Usage (Keyboard)
@@ -253,8 +298,10 @@ val HID_DESCRIPTOR: ByteArray = intArrayOf(
     0x75, 0x08, 0x95, 0x06, //   8비트 x 6
     0x81, 0x00,             //   Input (Data, Array)
     0xC0,                   // End Collection
+).map { it.toByte() }.toByteArray()
 
-    // 절대 좌표 포인터 (타블릿)
+/** 절대 좌표 마우스(리포트 2). */
+val MOUSE_DESCRIPTOR: ByteArray = intArrayOf(
     0x05, 0x01,             // Usage Page (Generic Desktop)
     0x09, 0x02,             // Usage (Mouse)
     0xA1, 0x01,             // Collection (Application)
@@ -274,6 +321,50 @@ val HID_DESCRIPTOR: ByteArray = intArrayOf(
     0x26, 0xFF, 0x7F,       //     Logical Max 32767
     0x75, 0x10, 0x95, 0x02, //     16비트 x 2
     0x81, 0x02,             //     Input (Data, Var, Abs)  ← 절대 좌표
+    0xC0,
+    0xC0,
+).map { it.toByte() }.toByteArray()
+
+/**
+ * 펜 타블릿(디지타이저, 리포트 2). 실제 펜 타블릿과 같은 종류로 보여서, Windows 와 osu! 가 '타블릿'으로 처리한다.
+ * Microsoft 의 펜 디지타이저 예시와 같은 구성: Digitizers > Pen > Stylus.
+ */
+val PEN_DESCRIPTOR: ByteArray = intArrayOf(
+    0x05, 0x0D,             // Usage Page (Digitizers)
+    0x09, 0x02,             // Usage (Pen)
+    0xA1, 0x01,             // Collection (Application)
+    0x85, Hid.POINTER_ID,   //   Report ID
+    0x09, 0x20,             //   Usage (Stylus)
+    0xA1, 0x00,             //   Collection (Physical)
+    0x09, 0x42,             //     Tip Switch
+    0x09, 0x44,             //     Barrel Switch
+    0x09, 0x3C,             //     Invert
+    0x09, 0x45,             //     Eraser
+    0x09, 0x32,             //     In Range
+    0x15, 0x00, 0x25, 0x01, //     Logical 0~1
+    0x75, 0x01, 0x95, 0x05, //     1비트 x 5
+    0x81, 0x02,             //     Input (Data, Var, Abs)
+    0x95, 0x03,             //     채움 3비트
+    0x81, 0x03,             //     Input (Const)
+    0x05, 0x01,             //     Usage Page (Generic Desktop)
+    0x09, 0x30,             //     X
+    0x75, 0x10, 0x95, 0x01, //     16비트 x 1
+    0xA4,                   //     Push
+    0x55, 0x0D,             //       Unit Exponent (-3)
+    0x65, 0x13,             //       Unit (inch)
+    0x35, 0x00,             //       Physical Min 0
+    0x46, 0x3A, 0x20,       //       Physical Max 8250 (8.25인치)
+    0x26, 0xFF, 0x7F,       //       Logical Max 32767
+    0x81, 0x02,             //       Input (Data, Var, Abs)
+    0x09, 0x31,             //       Y
+    0x46, 0x2C, 0x18,       //       Physical Max 6188
+    0x81, 0x02,             //       Input (Data, Var, Abs)
+    0xB4,                   //     Pop
+    0x05, 0x0D,             //     Usage Page (Digitizers)
+    0x09, 0x30,             //     Tip Pressure
+    0x15, 0x00, 0x26, 0xFF, 0x00, // Logical 0~255
+    0x75, 0x08, 0x95, 0x01, //     8비트 x 1
+    0x81, 0x02,             //     Input (Data, Var, Abs)
     0xC0,
     0xC0,
 ).map { it.toByte() }.toByteArray()

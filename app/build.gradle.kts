@@ -11,8 +11,8 @@ android {
         applicationId = "com.osutablet.app"
         minSdk = 28          // 블루투스 HID 기기 기능(BluetoothHidDevice)은 안드로이드 9부터
         targetSdk = 34
-        versionCode = 2
-        versionName = "2.0"
+        versionCode = 3
+        versionName = "3.0"
     }
 
     // 저장소에 포함된 고정 키. 비밀이 아니며, 어디서 빌드하든 같은 서명이 되어

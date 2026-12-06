@@ -61,6 +61,8 @@ object Cfg {
     /** 실행 화면 오른쪽 위 ESC(일시정지) 버튼. */
     var escButton: Boolean get() = prefs.getBoolean("escButton", true); set(v) = put("escButton", v)
 
+    /** 블루투스로 PC 에 보일 장치 종류(Hid.POINTER_*). 기본은 펜 타블릿. */
+    var pointerKind: Int get() = int("pointerKind", Hid.POINTER_PEN, 0, 1); set(v) = put("pointerKind", v)
     /** 연결 방식(Link.MODE_*). */
     var mode: Int get() = int("mode", Link.MODE_BT, 0, 1); set(v) = put("mode", v)
     var udpHost: String
