@@ -206,6 +206,14 @@ class MainActivity : Activity() {
                 "• 커서가 osu!에서만 안 움직이면 osu! 설정 > 입력의 '원시 입력(Raw input)'을 꺼 보세요(Windows Ink 펜 입력은 원시 입력으로 들어오지 않습니다).\n" +
                 "• 모니터가 여러 대면 커서는 주 모니터에 맞춰집니다.\n" +
                 "• 블루투스는 초당 약 120번까지 위치를 보냅니다. 지연이 더 적은 쪽은 Wi-Fi · USB 방식입니다."))
+        // --- 업데이트 ---
+        root.addView(Ui.section(this, "업데이트"))
+        root.addView(Ui.note(this, "지금 쓰는 버전 " + Updater.installedName(this) +
+            "\n앱을 켤 때 새 버전을 확인합니다. 저장소가 공개 상태일 때만 받을 수 있습니다."))
+        root.addView(Button(this).apply { text = "업데이트 확인"; setOnClickListener { Updater.check(this@MainActivity) } })
+        root.addView(toggle("새 버전이 있으면 바로 내려받아 설치", Cfg.autoUpdate) { Cfg.autoUpdate = it })
+
+        root.addView(Ui.section(this, "초기화"))
         root.addView(Button(this).apply {
             text = "설정 초기화"
             setOnClickListener { Cfg.reset(); recreate() }
@@ -277,6 +285,7 @@ class MainActivity : Activity() {
         super.onResume()
         Link.onVisible(true)
         ui.post(tick)
+        Updater.autoCheck(this)
     }
 
     override fun onPause() {

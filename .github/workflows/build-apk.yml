@@ -25,13 +25,20 @@ jobs:
       - name: Unit tests and APK
         run: gradle testReleaseUnitTest assembleRelease --no-daemon
 
-      - name: Rename
-        run: cp app/build/outputs/apk/release/app-release.apk osu-tablet.apk
+      - name: Rename and version.json
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk osu-tablet.apk
+          code=$(grep -oP 'versionCode = \K\d+' app/build.gradle.kts)
+          name=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          python3 -c 'import json,sys; print(json.dumps({"versionCode": int(sys.argv[1]), "versionName": sys.argv[2], "notes": open("notes.txt", encoding="utf-8").read().strip()}, ensure_ascii=False, indent=2))' "$code" "$name" > version.json
+          cat version.json
 
       - uses: actions/upload-artifact@v4
         with:
           name: osu-tablet-apk
-          path: osu-tablet.apk
+          path: |
+            osu-tablet.apk
+            version.json
 
       - name: Publish to "latest" release
         uses: softprops/action-gh-release@v2
@@ -39,4 +46,6 @@ jobs:
           tag_name: latest
           name: osu! 타블릿 (최신 빌드)
           prerelease: true
-          files: osu-tablet.apk
+          files: |
+            osu-tablet.apk
+            version.json

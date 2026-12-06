@@ -75,6 +75,9 @@ object Cfg {
     /** 손가락을 댈 때마다 커서를 구석으로 밀어 기준을 다시 맞춤. */
     var resync: Boolean get() = prefs.getBoolean("resync", true); set(v) = put("resync", v)
 
+    /** 켜져 있으면 앱을 켤 때 새 버전을 묻지 않고 바로 내려받아 설치한다(컨트롤 패드와 같음). */
+    var autoUpdate: Boolean get() = prefs.getBoolean("autoUpdate", true); set(v) = put("autoUpdate", v)
+
     var btAddr: String?
         get() = prefs.getString("btAddr", null)
         set(v) { prefs.edit().putString("btAddr", v).apply() }
