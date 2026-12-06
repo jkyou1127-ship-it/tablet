@@ -1,0 +1,25 @@
+package com.osutablet.app
+
+/** 연결 방식 고르기: 블루투스 타블릿 장치(Hid) 또는 컨트롤 패드 수신 프로그램(Udp). */
+object Link {
+    const val MODE_BT = 0
+    const val MODE_UDP = 1
+    val names = listOf("블루투스 (설치 없음)", "Wi-Fi · USB (컨트롤 패드 수신 프로그램)")
+
+    val udp: Boolean get() = Cfg.mode == MODE_UDP
+
+    fun ensure() {
+        if (udp) { Hid.stop(); Udp.ensure() } else { Udp.close(); Hid.ensure() }
+    }
+
+    val connected: Boolean get() = if (udp) Udp.alive else Hid.connected
+    fun status(): String = if (udp) Udp.status() else Hid.status()
+
+    fun penDown() { if (udp) Udp.penDown() }
+    fun move(nx: Float, ny: Float) = if (udp) Udp.move(nx, ny) else Hid.move(nx, ny)
+    fun setPressed(codes: Collection<Int>) = if (udp) Udp.setPressed(codes) else Hid.setPressed(codes)
+    fun releaseAll() = setPressed(emptyList())
+
+    fun setActive(on: Boolean) { if (udp) Udp.setActive(on) }
+    fun onVisible(on: Boolean) = Udp.onVisible(on)
+}

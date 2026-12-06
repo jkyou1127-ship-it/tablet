@@ -61,6 +61,18 @@ object Cfg {
     /** 실행 화면 오른쪽 위 ESC(일시정지) 버튼. */
     var escButton: Boolean get() = prefs.getBoolean("escButton", true); set(v) = put("escButton", v)
 
+    /** 연결 방식(Link.MODE_*). */
+    var mode: Int get() = int("mode", Link.MODE_BT, 0, 1); set(v) = put("mode", v)
+    var udpHost: String
+        get() = prefs.getString("udpHost", "") ?: ""
+        set(v) { prefs.edit().putString("udpHost", v.trim()).apply() }
+    var udpPort: Int get() = int("udpPort", Udp.DEFAULT_PORT, 1, 65535); set(v) = put("udpPort", v)
+    /** Wi-Fi 방식에서 위치를 픽셀로 바꿀 때 쓰는 PC 해상도. */
+    var pcWidth: Int get() = int("pcWidth", 1920, 320, 16384); set(v) = put("pcWidth", v)
+    var pcHeight: Int get() = int("pcHeight", 1080, 240, 16384); set(v) = put("pcHeight", v)
+    /** 손가락을 댈 때마다 커서를 구석으로 밀어 기준을 다시 맞춤. */
+    var resync: Boolean get() = prefs.getBoolean("resync", true); set(v) = put("resync", v)
+
     var btAddr: String?
         get() = prefs.getString("btAddr", null)
         set(v) { prefs.edit().putString("btAddr", v).apply() }
@@ -159,6 +171,12 @@ object Ui {
                 (view.layoutParams as? ViewGroup.MarginLayoutParams)?.let {
                     it.setMargins(ctx.dp(3), ctx.dp(3), ctx.dp(3), ctx.dp(3)); view.layoutParams = it
                 }
+            }
+            is android.widget.EditText -> {
+                view.background = rounded(ctx, Theme.BG, 12, Theme.LINE)
+                view.setPadding(ctx.dp(12), ctx.dp(10), ctx.dp(12), ctx.dp(10))
+                view.setTextColor(Theme.TEXT)
+                view.setHintTextColor(0x77FFFFFF)
             }
             is SeekBar -> {
                 view.progressTintList = ColorStateList.valueOf(Theme.ACCENT)

@@ -55,13 +55,15 @@ class PlayActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        Hid.ensure()
+        Link.ensure()
+        Link.setActive(true)
         view.start()
     }
 
     override fun onPause() {
         super.onPause()
         view.stop()       // 눌려 있던 키는 모두 뗀다(끼임 방지)
+        Link.setActive(false)
     }
 }
 
@@ -116,9 +118,9 @@ class TabletView(ctx: Context) : View(ctx) {
 
     private val statusTick = object : Runnable {
         override fun run() {
-            Hid.ensure()
-            val s = Hid.status()
-            val c = Hid.connected
+            Link.ensure()
+            val s = Link.status()
+            val c = Link.connected
             if (s != status || c != connected) { status = s; connected = c; invalidate() }
             postDelayed(this, 500)
         }
@@ -135,7 +137,7 @@ class TabletView(ctx: Context) : View(ctx) {
         removeCallbacks(statusTick)
         targets.clear(); penId = -1
         lastPressed = emptySet()
-        Hid.releaseAll()
+        Link.releaseAll()
         invalidate()
     }
 
@@ -190,6 +192,7 @@ class TabletView(ctx: Context) : View(ctx) {
                 targets[id] = t
                 if (t == T_PEN) {
                     penId = id; hasPos = false
+                    Link.penDown()
                     pen(x, y)
                 }
                 update()
@@ -219,7 +222,7 @@ class TabletView(ctx: Context) : View(ctx) {
         val ny = ((y - area.top) / area.height()).coerceIn(0f, 1f)
         if (!hasPos || smooth == 0f) { sx = nx; sy = ny; hasPos = true }
         else { sx = sx * smooth + nx * (1 - smooth); sy = sy * smooth + ny * (1 - smooth) }
-        Hid.move(sx, sy)
+        Link.move(sx, sy)
         if (showTrail) {
             trailHead = (trailHead + 1) % TRAIL
             trailX[trailHead] = area.left + sx * area.width()
@@ -245,7 +248,7 @@ class TabletView(ctx: Context) : View(ctx) {
         if (escDown && Keys.ESC !in lastPressed) press(0)
         if (now != lastPressed) {
             lastPressed = now
-            Hid.setPressed(now)
+            Link.setPressed(now)
         }
         invalidate()
     }

@@ -10,7 +10,9 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.text.InputType
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
@@ -18,15 +20,20 @@ import android.widget.TextView
 import android.widget.Toast
 
 /** 첫 화면: 연결 상태, 시작 버튼, 블루투스 연결, 타블릿 영역·버튼 설정. */
+const val RECEIVER_URL =
+    "https://raw.githubusercontent.com/jkyou1127-ship-it/control/claude/vibrant-ramanujan-pdzsly/release/ControlPadReceiver.exe"
+
 class MainActivity : Activity() {
     private val ui = Handler(Looper.getMainLooper())
     private lateinit var status: TextView
     private lateinit var devices: LinearLayout
+    private lateinit var btBox: LinearLayout
+    private lateinit var udpBox: LinearLayout
     private var shownDevices = ""
 
     private val tick = object : Runnable {
         override fun run() {
-            Hid.ensure()
+            Link.ensure()
             showStatus()
             showDevices()
             ui.postDelayed(this, 700)
@@ -43,7 +50,7 @@ class MainActivity : Activity() {
         val pad = dp(16)
         val root = SectionedLayout(this).apply { setPadding(pad, pad, pad, pad * 2) }
 
-        root.addView(Ui.header(this, "osu! 타블릿", "블루투스 타블릿 장치 · PC에 설치할 것 없음"))
+        root.addView(Ui.header(this, "osu! 타블릿", "블루투스 타블릿 장치 · 컨트롤 패드 수신 프로그램 지원"))
 
         status = TextView(this).apply { textSize = 15f; setPadding(0, dp(8), 0, dp(4)) }
         root.addView(status)
@@ -52,18 +59,111 @@ class MainActivity : Activity() {
             setOnClickListener { startActivity(Intent(this@MainActivity, PlayActivity::class.java)) }
         }, LinearLayout.LayoutParams(-1, dp(56)))
 
-        // --- 블루투스 ---
-        root.addView(Ui.section(this, "블루투스 연결"))
-        root.addView(Ui.note(this,
+        // --- 연결 방식 ---
+        root.addView(Ui.section(this, "연결 방식"))
+        root.addView(Ui.chips(this, Link.names, Cfg.mode) { Cfg.mode = it; Link.ensure(); showMode() })
+
+        // 블루투스
+        btBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        btBox.addView(Ui.note(this,
             "처음 한 번: 'PC에서 검색 허용'을 누른 뒤 PC의 블루투스 설정 > 장치 추가에서 이 휴대폰을 찾아 연결하세요. " +
                 "PC에는 타블릿(절대 좌표 포인터)과 키보드로 인식됩니다.\n" +
                 "컨트롤 패드 등 다른 블루투스 키보드 앱으로 이미 페어링했다면, 양쪽에서 페어링을 지우고 이 화면을 켠 채로 다시 페어링하세요. " +
                 "다른 블루투스 키보드 앱은 꺼 두어야 합니다."))
-        root.addView(Button(this).apply { text = "PC에서 검색 허용 (5분)"; setOnClickListener { discoverable() } })
-        root.addView(Ui.note(this, "페어링된 기기 — 눌러서 연결"))
+        btBox.addView(Button(this).apply { text = "PC에서 검색 허용 (5분)"; setOnClickListener { discoverable() } })
+        btBox.addView(Ui.note(this, "페어링된 기기 — 눌러서 연결"))
         devices = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(devices)
-        root.addView(Button(this).apply { text = "연결 끊기"; setOnClickListener { Hid.disconnect() } })
+        btBox.addView(devices)
+        btBox.addView(Button(this).apply { text = "연결 끊기"; setOnClickListener { Hid.disconnect() } })
+        root.addView(btBox)
+
+        // Wi-Fi / USB 테더링 (컨트롤 패드 수신 프로그램)
+        udpBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        udpBox.addView(Ui.note(this,
+            "컨트롤 패드에서 쓰던 PC 수신 프로그램(ControlPadReceiver.exe)을 그대로 씁니다. PC에서 실행한 뒤 " +
+                "'PC 자동으로 찾기'를 누르세요. 휴대폰과 PC가 같은 공유기에 있거나 USB 테더링으로 연결되어 있어야 합니다.\n" +
+                "수신 프로그램이 없다면 PC 브라우저에서 아래 주소로 받습니다."))
+        udpBox.addView(TextView(this).apply {
+            text = RECEIVER_URL; textSize = 12f; setTextColor(Theme.ACCENT); setTextIsSelectable(true)
+            setPadding(0, 0, 0, dp(8))
+        })
+        val host = EditText(this).apply {
+            hint = "PC 주소 (예: 192.168.0.10)"; setSingleLine()
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            setText(Cfg.udpHost)
+        }
+        val port = EditText(this).apply {
+            hint = "포트"; setSingleLine(); inputType = InputType.TYPE_CLASS_NUMBER
+            setText(Cfg.udpPort.toString())
+        }
+        fun saveAndTest() {
+            Cfg.udpHost = host.text.toString()
+            Cfg.udpPort = port.text.toString().toIntOrNull()?.takeIf { it in 1..65535 } ?: Udp.DEFAULT_PORT
+            Link.ensure()
+            Link.releaseAll()
+            ui.postDelayed({
+                Toast.makeText(this, if (Link.connected) "PC와 연결되었습니다"
+                    else "PC에서 응답이 없습니다. 주소와 수신 프로그램, 방화벽을 확인하세요", Toast.LENGTH_LONG).show()
+            }, 1200)
+        }
+        udpBox.addView(Button(this).apply {
+            text = "PC 자동으로 찾기"; tag = Ui.PRIMARY
+            setOnClickListener {
+                text = "찾는 중…"; isEnabled = false
+                Discovery.find(Cfg.udpPort) { pcs ->
+                    text = "PC 자동으로 찾기"; isEnabled = true
+                    when (pcs.size) {
+                        0 -> Toast.makeText(this@MainActivity, "PC를 찾지 못했습니다. 수신 프로그램 창의 '이 PC 주소'를 직접 입력하세요", Toast.LENGTH_LONG).show()
+                        1 -> { host.setText(pcs[0].address); saveAndTest() }
+                        else -> android.app.AlertDialog.Builder(this@MainActivity)
+                            .setTitle("PC 고르기")
+                            .setItems(pcs.map { "${it.name}  (${it.address})" }.toTypedArray()) { _, i ->
+                                host.setText(pcs[i].address); saveAndTest()
+                            }.show()
+                    }
+                }
+            }
+        })
+        val addrRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(6), 0, dp(6)) }
+        addrRow.addView(host, LinearLayout.LayoutParams(0, -2, 3f))
+        addrRow.addView(port, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
+        udpBox.addView(addrRow)
+        udpBox.addView(Button(this).apply { text = "저장하고 연결 확인"; setOnClickListener { saveAndTest() } })
+
+        udpBox.addView(Ui.note(this, "PC 해상도 — 손가락 위치를 PC 화면의 픽셀로 바꿀 때 씁니다"))
+        val presets = listOf(1920 to 1080, 2560 to 1440, 3840 to 2160, 1366 to 768, 1600 to 900, 1280 to 720, 2560 to 1080, 3440 to 1440)
+        val presetNames = presets.map { "${it.first}×${it.second}" } + "직접 입력"
+        val current = presets.indexOf(Cfg.pcWidth to Cfg.pcHeight).let { if (it < 0) presets.size else it }
+        val custom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(4), 0, dp(4)) }
+        val wEdit = EditText(this).apply { hint = "가로"; setSingleLine(); inputType = InputType.TYPE_CLASS_NUMBER; setText(Cfg.pcWidth.toString()) }
+        val hEdit = EditText(this).apply { hint = "세로"; setSingleLine(); inputType = InputType.TYPE_CLASS_NUMBER; setText(Cfg.pcHeight.toString()) }
+        custom.addView(wEdit, LinearLayout.LayoutParams(0, -2, 1f))
+        custom.addView(TextView(this).apply { text = " × "; setTextColor(Theme.TEXT); textSize = 16f })
+        custom.addView(hEdit, LinearLayout.LayoutParams(0, -2, 1f))
+        custom.addView(Button(this).apply {
+            text = "적용"
+            setOnClickListener {
+                wEdit.text.toString().toIntOrNull()?.let { Cfg.pcWidth = it }
+                hEdit.text.toString().toIntOrNull()?.let { Cfg.pcHeight = it }
+                Toast.makeText(this@MainActivity, "PC 해상도 ${Cfg.pcWidth}×${Cfg.pcHeight}", Toast.LENGTH_SHORT).show()
+            }
+        })
+        custom.visibility = if (current == presets.size) android.view.View.VISIBLE else android.view.View.GONE
+        udpBox.addView(Ui.chips(this, presetNames, current) { i ->
+            if (i < presets.size) {
+                Cfg.pcWidth = presets[i].first; Cfg.pcHeight = presets[i].second
+                wEdit.setText(Cfg.pcWidth.toString()); hEdit.setText(Cfg.pcHeight.toString())
+                custom.visibility = android.view.View.GONE
+            } else custom.visibility = android.view.View.VISIBLE
+        })
+        udpBox.addView(custom)
+        udpBox.addView(toggle("손가락을 댈 때마다 커서 위치 다시 맞추기 (권장)", Cfg.resync) { Cfg.resync = it })
+        udpBox.addView(Ui.note(this,
+            "수신 프로그램은 '얼마나 움직였는지'만 받기 때문에, 이 방식에서는 아래 설정이 맞아야 손가락 위치와 커서가 일치합니다.\n" +
+                "• osu! 설정 > 입력: 원시 입력(Raw input) 켜기, 감도 1.0\n" +
+                "• 수신 프로그램 창의 마우스 감도: 1배\n" +
+                "• 위 PC 해상도를 실제 모니터 해상도와 같게"))
+        root.addView(udpBox)
 
         // --- 타블릿 영역 ---
         root.addView(Ui.section(this, "타블릿 영역"))
@@ -99,7 +199,7 @@ class MainActivity : Activity() {
             "• osu! 키 설정을 K1 = Z, K2 = X 로 두세요(기본값).\n" +
                 "• 커서가 안 움직이면 osu! 설정 > 입력에서 '원시 입력(Raw input)'을 껐다 켜 보세요.\n" +
                 "• 모니터가 여러 대면 커서는 주 모니터에 맞춰집니다.\n" +
-                "• 블루투스 특성상 초당 약 120번까지 위치를 보냅니다."))
+                "• 블루투스는 초당 약 120번까지 위치를 보냅니다. 지연이 더 적은 쪽은 Wi-Fi · USB 방식입니다."))
         root.addView(Button(this).apply {
             text = "설정 초기화"
             setOnClickListener { Cfg.reset(); recreate() }
@@ -108,6 +208,7 @@ class MainActivity : Activity() {
         val scroll = ScrollView(this).apply { addView(root); isFillViewport = true }
         Ui.restyle(scroll)
         setContentView(scroll)
+        showMode()
     }
 
     private fun toggle(label: String, on: Boolean, set: (Boolean) -> Unit) = Switch(this).apply {
@@ -117,9 +218,14 @@ class MainActivity : Activity() {
         setOnCheckedChangeListener { _, v -> set(v) }
     }
 
+    private fun showMode() {
+        btBox.visibility = if (Link.udp) android.view.View.GONE else android.view.View.VISIBLE
+        udpBox.visibility = if (Link.udp) android.view.View.VISIBLE else android.view.View.GONE
+    }
+
     private fun showStatus() {
-        val on = Hid.connected
-        status.text = (if (on) "● " else "○ ") + Hid.status()
+        val on = Link.connected
+        status.text = (if (on) "● " else "○ ") + Link.status()
         status.setTextColor(if (on) 0xFF81C784.toInt() else Theme.WAIT)
     }
 
@@ -149,7 +255,7 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        Hid.ensure()
+        Link.ensure()
     }
 
     @SuppressLint("MissingPermission")
@@ -163,11 +269,13 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        Link.onVisible(true)
         ui.post(tick)
     }
 
     override fun onPause() {
         super.onPause()
+        Link.onVisible(false)
         ui.removeCallbacks(tick)
     }
 }

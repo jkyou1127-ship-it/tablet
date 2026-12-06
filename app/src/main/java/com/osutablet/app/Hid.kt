@@ -133,6 +133,15 @@ object Hid {
         unsupported = !ok
     }
 
+    /** Wi-Fi 방식으로 바꿀 때: 블루투스 장치 등록을 푼다. */
+    fun stop() {
+        val h = hid ?: return
+        runCatching { host?.let { h.disconnect(it) } }
+        runCatching { h.unregisterApp() }
+        runCatching { adapter?.closeProfileProxy(BluetoothProfile.HID_DEVICE, h) }
+        hid = null; host = null; registered = false; proxyRequested = false
+    }
+
     fun bonded(): List<BluetoothDevice> =
         runCatching { adapter?.bondedDevices?.toList() }.getOrNull() ?: emptyList()
 
