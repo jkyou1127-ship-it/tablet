@@ -135,6 +135,11 @@ class MainActivity : Activity() {
         udpBox.addView(addrRow)
         udpBox.addView(Button(this).apply { text = "저장하고 연결 확인"; setOnClickListener { saveAndTest() } })
 
+        udpBox.addView(Ui.note(this, "PC 입력 방식 (수신 프로그램 13 이상)"))
+        udpBox.addView(Ui.chips(this, listOf("펜 (Windows Ink)", "마우스 위치 + Z/X 키"), Cfg.pcInput) { Cfg.pcInput = it })
+        udpBox.addView(Ui.note(this, "펜: PC에 진짜 펜으로 넣고 클릭은 펜 끝 누르기입니다. osu!lazer 버전에 따라 펜 클릭이 안 먹을 수 있습니다(lazer 쪽 버그). " +
+            "그럴 때는 '마우스 위치 + Z/X 키'를 고르세요. 커서는 똑같이 손가락 위치로 가고, 클릭은 K1/K2 키로 들어갑니다."))
+
         udpBox.addView(Ui.note(this, "PC 해상도 — 옛 수신 프로그램(마우스 방식)에서만 씁니다"))
         val presets = listOf(1920 to 1080, 2560 to 1440, 3840 to 2160, 1366 to 768, 1600 to 900, 1280 to 720, 2560 to 1080, 3440 to 1440)
         val presetNames = presets.map { "${it.first}×${it.second}" } + "직접 입력"

@@ -100,6 +100,7 @@ class TabletView(ctx: Context) : View(ctx) {
     private var k1On = false
     private var k2On = false
     private var keyPartsOn: Set<Int> = emptySet()
+    private var prevSources: Map<Int, Int> = emptyMap()
     private var counts = IntArray(0)
 
     // 커서 꼬리
@@ -145,7 +146,7 @@ class TabletView(ctx: Context) : View(ctx) {
         targets.clear(); fingers.clear(); penId = -1
         lastPressed = emptySet()
         lastSent = emptySet()
-        k1On = false; k2On = false; keyPartsOn = emptySet()
+        k1On = false; k2On = false; keyPartsOn = emptySet(); prevSources = emptyMap()
         Link.releaseAll()
         invalidate()
     }
@@ -225,7 +226,6 @@ class TabletView(ctx: Context) : View(ctx) {
                         if (slot in used) fingers.entries.firstOrNull { it.value == slot }?.let { fingers.remove(it.key) }
                         fingers[id] = slot
                         nextSlot = if (slot == 1) 2 else 1
-                        if (slot in used) update(force = true)   // 같은 키를 한 번 뗐다가 다시 눌러야 새 클릭이 된다
                     }
                 }
                 update()
@@ -275,49 +275,57 @@ class TabletView(ctx: Context) : View(ctx) {
         invalidate()
     }
 
-    private fun held(kind: Int) = targets.values.any { it >= 0 && parts[it].kind == kind }
+    /**
+     * 클릭을 만드는 손가락들: pointerId → 맡은 키(1 = K1, 2 = K2).
+     * K1·K2 버튼, 터치 플레이의 판 위 손가락, '누르는 동안 K1' 의 판 손가락.
+     */
+    private fun sources(): Map<Int, Int> {
+        val m = HashMap<Int, Int>()
+        for ((id, t) in targets) if (t >= 0) when (parts[t].kind) { Part.K1 -> m[id] = 1; Part.K2 -> m[id] = 2 }
+        for ((id, slot) in fingers) m[id] = slot
+        if (touchMode == TOUCH_HOLD && penId != -1) m[penId] = 1
+        return m
+    }
 
     /**
      * 지금 눌린 입력을 계산해서, 바뀌었으면 PC 로 보낸다.
-     * 펜으로 연결됐을 때(Link.penClicks)는 K1/K2 를 키 대신 펜 끝 누르기로 보낸다: osu!lazer 는 Windows 펜이
-     * 판 위에 있는 동안 Z/X 키를 받지 않기 때문. 이미 펜 끝이 닿아 있는데 새로 누르면 한 번 뗐다가 다시 댄다.
+     * 새로 댄 손가락은 언제나 새 클릭이 된다: 같은 키가 이미 눌려 있으면(판 위 손가락 + K1 버튼처럼) 한 번 뗐다가 다시 누른다.
+     * 펜으로 들어가는 중(Link.penClicks)이면 K1/K2 는 키 대신 펜 끝 누르기로 보낸다.
      */
-    private fun update(force: Boolean = false) {
+    private fun update() {
         val penClick = Link.penClicks
-        if (force && !penClick) {
-            // 키를 잠깐 떼서 보낸다(같은 키로 새 클릭을 만들 때).
-            val released = lastSent - fingers.values.map { if (it == 1) k1 else k2 }.toSet()
-            lastSent = released
-            Link.setPressed(released)
-            k1On = k1On && 1 !in fingers.values; k2On = k2On && 2 !in fingers.values
-        }
-        val k1Down = held(Part.K1) || (touchMode == TOUCH_HOLD && penId != -1) || 1 in fingers.values
-        val k2Down = held(Part.K2) || 2 in fingers.values
+        val src = sources()
+        val fresh = src.filterKeys { it !in prevSources }.values
+        val k1Down = 1 in src.values
+        val k2Down = 2 in src.values
         val keyParts = targets.values.filter { it >= 0 && parts[it].kind == Part.KEY }.toSet()
+        for (slot in fresh) press(parts.indexOfFirst { it.kind == if (slot == 1) Part.K1 else Part.K2 })
+        for (i in keyParts) if (i !in keyPartsOn) press(i)
+
         val now = HashSet<Int>(4)
         if (k1Down) now += k1
         if (k2Down) now += k2
         for (i in keyParts) now += parts[i].key
-        val newPress = (k1Down && !k1On) || (k2Down && !k2On) || force
-        if (k1Down && !k1On) press(parts.indexOfFirst { it.kind == Part.K1 })
-        if (k2Down && !k2On) press(parts.indexOfFirst { it.kind == Part.K2 })
-        for (i in keyParts) if (i !in keyPartsOn) press(i)
-        k1On = k1Down; k2On = k2Down; keyPartsOn = keyParts
-        lastPressed = now
-
         // 펜 연결: K1·K2 는 펜 끝으로, 키 버튼은 키 그대로.
         val sent: Set<Int> = if (!penClick) now else HashSet<Int>().apply {
             for (i in keyParts) add(parts[i].key)
             if (k1Down || k2Down) add(Keys.MOUSE_LEFT)
         }
-        if (penClick && newPress && (k1Down || k2Down) && Keys.MOUSE_LEFT in lastSent) {
-            Link.setPressed(sent - Keys.MOUSE_LEFT)   // 새 클릭: 펜 끝을 잠깐 뗀다
-            lastSent = sent - Keys.MOUSE_LEFT
+        // 새 클릭인데 그 키(펜 끝)가 이미 눌려 있으면 잠깐 뗀다.
+        val drop = HashSet<Int>()
+        if (penClick) { if (fresh.isNotEmpty() && Keys.MOUSE_LEFT in lastSent) drop += Keys.MOUSE_LEFT }
+        else for (slot in fresh) { val k = if (slot == 1) k1 else k2; if (k in lastSent) drop += k }
+        if (drop.isNotEmpty()) {
+            lastSent = lastSent - drop
+            Link.setPressed(lastSent)
         }
         if (sent != lastSent) {
             lastSent = sent
             Link.setPressed(sent)
         }
+        prevSources = src
+        k1On = k1Down; k2On = k2Down; keyPartsOn = keyParts
+        lastPressed = now
         invalidate()
     }
 

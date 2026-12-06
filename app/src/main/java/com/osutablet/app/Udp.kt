@@ -43,6 +43,10 @@ object Udp {
         private set
     /** 수신 프로그램 10 이상: 펜 패킷('C' 'T')으로 절대 위치를 보낼 수 있음(답의 상태 비트 1). */
     @Volatile var penCapable = false
+    /** 수신 프로그램 13 이상: 펜 패킷의 '마우스 방식' 비트를 안다. */
+    @Volatile var mouseFlagCapable = false
+    /** 지금 펜 끝으로 클릭하는가(펜 방식). 마우스 방식이면 K1/K2 는 키 그대로. */
+    val penClicks: Boolean get() = penCapable && !(Cfg.pcInput == 1 && mouseFlagCapable)
         private set
     private val sentAt = java.util.concurrent.atomic.AtomicLongArray(64)
     private var rx: Thread? = null
@@ -82,7 +86,7 @@ object Udp {
     fun close() {
         worker.removeCallbacks(heartbeat)
         runCatching { socket?.close() }
-        socket = null; addr = null; lastAck = 0L; rttMs = -1; penCapable = false
+        socket = null; addr = null; lastAck = 0L; rttMs = -1; penCapable = false; mouseFlagCapable = false
     }
 
     private fun receive(s: DatagramSocket) {
@@ -95,6 +99,7 @@ object Udp {
                     lastAck = SystemClock.elapsedRealtime()
                     pcPaused = p.length >= 7 && buf[6].toInt() and 1 != 0
                     penCapable = p.length >= 7 && buf[6].toInt() and 2 != 0
+                    mouseFlagCapable = p.length >= 7 && buf[6].toInt() and 4 != 0
                     if (p.length >= 6) {
                         val n = (buf[2].toInt() and 0xFF shl 24) or (buf[3].toInt() and 0xFF shl 16) or
                             (buf[4].toInt() and 0xFF shl 8) or (buf[5].toInt() and 0xFF)
@@ -163,6 +168,7 @@ object Udp {
         if (inRange) f = f or 1
         if (buttons and 3 != 0) f = f or 2
         if (buttons and 2 != 0) f = f or 4
+        if (Cfg.pcInput == 1) f = f or 8   // 펜 대신 절대 좌표 마우스로
         d[11] = f.toByte()
         send(d)
     }
@@ -244,7 +250,12 @@ object Udp {
     fun status(): String = when {
         host.isBlank() -> "PC 주소가 설정되지 않음"
         alive && pcPaused -> "PC 연결됨 ($host) · PC에서 입력 일시정지됨"
-        alive -> "PC 연결됨 ($host)" + (if (penCapable) " · 펜" else " · 수신 프로그램 업데이트 필요(마우스 방식)") +
+        alive -> "PC 연결됨 ($host)" + (when {
+            !penCapable -> " · 수신 프로그램 업데이트 필요(마우스 방식)"
+            Cfg.pcInput == 1 && !mouseFlagCapable -> " · 펜 (마우스 방식은 수신 프로그램 13 필요)"
+            Cfg.pcInput == 1 -> " · 마우스 위치 + 키"
+            else -> " · 펜"
+        }) +
             if (rttMs >= 0) " · 왕복 ${rttMs}ms" else ""
         else -> "PC 응답 없음 ($host:$port)"
     }

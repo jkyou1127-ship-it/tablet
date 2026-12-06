@@ -63,6 +63,9 @@ object Cfg {
     /** 실행 화면 오른쪽 위 ESC(일시정지) 버튼. */
     var escButton: Boolean get() = prefs.getBoolean("escButton", true); set(v) = put("escButton", v)
 
+    /** Wi-Fi 로 PC 에 넣는 방식(수신 프로그램 13 이상): 0 펜(Windows Ink), 1 마우스 위치 + K1/K2 키. */
+    var pcInput: Int get() = int("pcInput", 0, 0, 1); set(v) = put("pcInput", v)
+
     /** 커스텀 배치(배치 편집 화면에서 만든 것)를 쓸지. 끄면 위 설정으로 만든 기본 배치. */
     var customLayout: Boolean get() = prefs.getBoolean("customLayout", false); set(v) = put("customLayout", v)
     var layoutJson: String
