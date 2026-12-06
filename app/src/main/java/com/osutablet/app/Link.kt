@@ -16,7 +16,7 @@ object Link {
     fun status(): String = if (udp) Udp.status() else Hid.status()
 
     fun penDown() { if (udp) Udp.penDown() else Hid.penDown() }
-    fun penUp() { if (!udp) Hid.penUp() }
+    fun penUp() { if (udp) Udp.penUp() else Hid.penUp() }
     fun move(nx: Float, ny: Float) = if (udp) Udp.move(nx, ny) else Hid.move(nx, ny)
     fun setPressed(codes: Collection<Int>) = if (udp) Udp.setPressed(codes) else Hid.setPressed(codes)
     fun releaseAll() = setPressed(emptyList())

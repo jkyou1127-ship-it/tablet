@@ -135,7 +135,7 @@ class MainActivity : Activity() {
         udpBox.addView(addrRow)
         udpBox.addView(Button(this).apply { text = "저장하고 연결 확인"; setOnClickListener { saveAndTest() } })
 
-        udpBox.addView(Ui.note(this, "PC 해상도 — 손가락 위치를 PC 화면의 픽셀로 바꿀 때 씁니다"))
+        udpBox.addView(Ui.note(this, "PC 해상도 — 옛 수신 프로그램(마우스 방식)에서만 씁니다"))
         val presets = listOf(1920 to 1080, 2560 to 1440, 3840 to 2160, 1366 to 768, 1600 to 900, 1280 to 720, 2560 to 1080, 3440 to 1440)
         val presetNames = presets.map { "${it.first}×${it.second}" } + "직접 입력"
         val current = presets.indexOf(Cfg.pcWidth to Cfg.pcHeight).let { if (it < 0) presets.size else it }
@@ -164,7 +164,9 @@ class MainActivity : Activity() {
         udpBox.addView(custom)
         udpBox.addView(toggle("손가락을 댈 때마다 커서 위치 다시 맞추기 (권장)", Cfg.resync) { Cfg.resync = it })
         udpBox.addView(Ui.note(this,
-            "수신 프로그램은 '얼마나 움직였는지'만 받기 때문에, 이 방식에서는 아래 설정이 맞아야 손가락 위치와 커서가 일치합니다.\n" +
+            "수신 프로그램 10 이상이면 PC에 펜(Windows Ink)으로 들어가서 손가락 위치가 곧 커서 위치입니다. 수신 프로그램은 켤 때 스스로 업데이트합니다. " +
+                "연결 상태에 '· 펜'이 보이면 펜 방식입니다.\n" +
+                "옛 수신 프로그램(마우스 방식)에서는 아래 설정이 맞아야 손가락 위치와 커서가 일치합니다.\n" +
                 "• osu! 설정 > 입력: 원시 입력(Raw input) 켜기, 감도 1.0\n" +
                 "• 수신 프로그램 창의 마우스 감도: 1배\n" +
                 "• 위 PC 해상도를 실제 모니터 해상도와 같게"))

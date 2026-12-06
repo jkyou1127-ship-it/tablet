@@ -41,12 +41,18 @@ object Udp {
         private set
     @Volatile var pcPaused = false
         private set
+    /** 수신 프로그램 10 이상: 펜 패킷('C' 'T')으로 절대 위치를 보낼 수 있음(답의 상태 비트 1). */
+    @Volatile var penCapable = false
+        private set
     private val sentAt = java.util.concurrent.atomic.AtomicLongArray(64)
     private var rx: Thread? = null
 
     // 상태
     @Volatile private var report = ByteArray(REPORT_SIZE)
     @Volatile private var buttons = 0
+    @Volatile private var penX = 0.5f     // 펜 방식: 보내려는 위치(0~1)
+    @Volatile private var penY = 0.5f
+    @Volatile private var inRange = false
     @Volatile private var targetX = 0     // 보내려는 위치(PC 픽셀)
     @Volatile private var targetY = 0
     private var sentX = 0                 // PC 커서가 있다고 보는 위치 (워커 스레드만 씀)
@@ -76,7 +82,7 @@ object Udp {
     fun close() {
         worker.removeCallbacks(heartbeat)
         runCatching { socket?.close() }
-        socket = null; addr = null; lastAck = 0L; rttMs = -1
+        socket = null; addr = null; lastAck = 0L; rttMs = -1; penCapable = false
     }
 
     private fun receive(s: DatagramSocket) {
@@ -88,6 +94,7 @@ object Udp {
                 if (p.length >= 2 && buf[0] == 'C'.code.toByte() && buf[1] == 'A'.code.toByte()) {
                     lastAck = SystemClock.elapsedRealtime()
                     pcPaused = p.length >= 7 && buf[6].toInt() and 1 != 0
+                    penCapable = p.length >= 7 && buf[6].toInt() and 2 != 0
                     if (p.length >= 6) {
                         val n = (buf[2].toInt() and 0xFF shl 24) or (buf[3].toInt() and 0xFF shl 16) or
                             (buf[4].toInt() and 0xFF shl 8) or (buf[5].toInt() and 0xFF)
@@ -135,14 +142,49 @@ object Udp {
     // ── 입력 ──
 
     /** 손가락을 댈 때: 다음 이동 전에 구석 맞춤을 한다(설정에서 켰을 때). */
-    fun penDown() { if (Cfg.resync) synced = false }
+    fun penDown() {
+        inRange = true
+        if (Cfg.resync) synced = false
+    }
+
+    fun penUp() {
+        inRange = false
+        if (penCapable) worker.post { sendPen() }
+    }
+
+    /** 펜 패킷: 'C' 'T' 1 순번 x(2) y(2) 상태(비트 0 판 위, 1 펜 끝, 2 배럴). */
+    private fun sendPen() {
+        val d = header('T', 5)
+        val x = Math.round(penX.coerceIn(0f, 1f) * 65535)
+        val y = Math.round(penY.coerceIn(0f, 1f) * 65535)
+        d[7] = (x shr 8).toByte(); d[8] = x.toByte()
+        d[9] = (y shr 8).toByte(); d[10] = y.toByte()
+        var f = 0
+        if (inRange) f = f or 1
+        if (buttons and 3 != 0) f = f or 2
+        if (buttons and 2 != 0) f = f or 4
+        d[11] = f.toByte()
+        send(d)
+    }
 
     fun move(nx: Float, ny: Float) {
+        if (penCapable) {
+            penX = nx; penY = ny
+            if (movePending) return
+            movePending = true
+            worker.post(flushPen)
+            return
+        }
         targetX = Math.round(nx.coerceIn(0f, 1f) * (Cfg.pcWidth - 1))
         targetY = Math.round(ny.coerceIn(0f, 1f) * (Cfg.pcHeight - 1))
         if (movePending) return
         movePending = true
         worker.post(flushMove)
+    }
+
+    private val flushPen = Runnable {
+        movePending = false
+        sendPen()
     }
 
     private val flushMove = Runnable {
@@ -169,7 +211,10 @@ object Udp {
         if (Keys.MOUSE_RIGHT in codes) b = b or 2
         worker.post {
             if (!r.contentEquals(report)) { report = r; sendKeys() }
-            if (b != buttons) { buttons = b; sendMouse(0, 0) }
+            if (b != buttons) {
+                buttons = b
+                if (penCapable) sendPen() else sendMouse(0, 0)   // 펜 방식에서는 마우스 버튼 = 펜 끝
+            }
         }
     }
 
@@ -179,7 +224,7 @@ object Udp {
         override fun run() {
             // UDP 는 유실될 수 있어 현재 상태를 계속 다시 보낸다(수신 프로그램은 1초 동안 소식이 없으면 키를 뗀다).
             sendKeys()
-            if (active) sendMouse(0, 0)
+            if (active) { if (penCapable) { if (inRange || buttons != 0) sendPen() } else sendMouse(0, 0) }
             worker.postDelayed(this, if (active) HEARTBEAT_MS else IDLE_PING_MS)
         }
     }
@@ -199,7 +244,8 @@ object Udp {
     fun status(): String = when {
         host.isBlank() -> "PC 주소가 설정되지 않음"
         alive && pcPaused -> "PC 연결됨 ($host) · PC에서 입력 일시정지됨"
-        alive -> "PC 연결됨 ($host)" + if (rttMs >= 0) " · 왕복 ${rttMs}ms" else ""
+        alive -> "PC 연결됨 ($host)" + (if (penCapable) " · 펜" else " · 수신 프로그램 업데이트 필요(마우스 방식)") +
+            if (rttMs >= 0) " · 왕복 ${rttMs}ms" else ""
         else -> "PC 응답 없음 ($host:$port)"
     }
 }
